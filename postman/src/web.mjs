@@ -1,10 +1,10 @@
 import { req, poll, folder, collection, login } from './lib.mjs';
 
-const P = '{{publicUrl}}';
+export const P = '{{publicUrl}}';
 const pub = (name, o) => req(name, { base: P, ...o });
 
 /** Booking body as the web portal sends it. */
-const booking = ({ who, adults = 1, children = 0, seats = 0, coupon = false, referral = false, couponCode, drop = 'Gulshan' }) => `(() => {
+export const booking = ({ who, adults = 1, children = 0, seats = 0, coupon = false, referral = false, couponCode, drop = 'Gulshan' }) => `(() => {
   const phone = '017' + digits(8);
   const c = { customer_phone_number: phone, customer_dial_code: '+88', customer_email: '${who}@example.com' };
   return {
@@ -17,7 +17,7 @@ const booking = ({ who, adults = 1, children = 0, seats = 0, coupon = false, ref
   };
 })()`;
 
-const book = (title, who, opts = {}) => pub(title, {
+export const book = (title, who, opts = {}) => pub(title, {
   method: 'POST', path: 'booking-master', enc: 'body', body: booking({ who, ...opts }),
   test: `save('${who}Booking', data.booking_master_id);
 if (data.booking_master_id) save('${who}Phone', JSON.parse(v('_plain')).trade_fair_ticket_booking_info.customer_phone_number);
@@ -29,7 +29,7 @@ save('${who}Number', b.booking_number);
 ${check}` });
 
 /** initiate-payment -> mock checkout Pay/Fail -> API callback. */
-const pay = (name, who, ok) => [
+export const pay = (name, who, ok) => [
   pub(`${name} starts payment`, {
     method: 'POST', path: 'initiate-payment', enc: 'body', body: `{ booking_master_id: v('${who}Booking') }`,
     test: `save('txnId', String(data.webview_url || '').split('/pay/')[1]);
@@ -47,7 +47,7 @@ save('callbackUrl', String(pm.response.headers.get('Location')).replace('//local
   }),
 ];
 
-const waitTicket = (name, who, info) => poll(`${name} waits on the status page for the ${info === 'bus_ticket_booking_info' ? 'bus' : 'fair'} ticket`, { base: P, path: `booking-master/{{${who}Booking}}` },
+export const waitTicket = (name, who, info) => poll(`${name} waits on the status page for the ${info === 'bus_ticket_booking_info' ? 'bus' : 'fair'} ticket`, { base: P, path: `booking-master/{{${who}Booking}}` },
   `((data.booking_master || {}).${info} || {}).ticket_link`,
   `const b = data.booking_master || {};
 save('${who}Number', b.booking_number);
@@ -56,7 +56,7 @@ if (done) { save('ticketLink', b.${info}.ticket_link); pm.test('paid', () => pm.
 const download = (name) => req(`${name} downloads the ticket PDF`, { path: '{{ticketLink}}', expect: { status: 200 },
   test: `pm.test('is a PDF', () => pm.expect(pm.response.text().slice(0, 4)).to.eql('%PDF'));` });
 
-const find = (title, phone, number, expect = 'ok', test = '') => pub(title, {
+export const find = (title, phone, number, expect = 'ok', test = '') => pub(title, {
   method: 'POST', path: 'find-ticket', enc: 'body', expect, test,
   body: `{ phone_number: ${phone}, ticket_number: ${number}, payment_ref: ${number} }`,
 });
@@ -73,6 +73,15 @@ export default {
       req('Setup: create a 10% coupon for this run', { method: 'POST', path: 'coupons', token: 'adminToken',
         pre: `save('couponCode', 'WEB' + digits(6));`,
         body: `{ code: v('couponCode'), description: 'Postman web demo', discount_type: 1, discount_value: 10, max_discount: 50, min_amount: 0, start_date: now() - 60, end_date: now() + 86400, is_active: true }` }),
+      req('Setup: create an expired coupon', { method: 'POST', path: 'coupons', token: 'adminToken',
+        pre: `save('expiredCoupon', 'EXP' + digits(6));`,
+        body: `{ code: v('expiredCoupon'), discount_type: 1, discount_value: 10, start_date: now() - 7200, end_date: now() - 3600, is_active: true }` }),
+      req('Setup: create a switched-off coupon', { method: 'POST', path: 'coupons', token: 'adminToken',
+        pre: `save('offCoupon', 'OFF' + digits(6));`,
+        body: `{ code: v('offCoupon'), discount_type: 1, discount_value: 10, is_active: false }` }),
+      req('Setup: create a coupon with a high minimum', { method: 'POST', path: 'coupons', token: 'adminToken',
+        pre: `save('minCoupon', 'MIN' + digits(6));`,
+        body: `{ code: v('minCoupon'), discount_type: 1, discount_value: 10, min_amount: 100000, is_active: true }` }),
       req('Setup: create a referral partner', { method: 'POST', path: 'user-referral-codes', token: 'adminToken',
         body: `{ first_name: 'Rubel', last_name: 'Referrer', dial_code: '+880', phone_number: '017' + digits(8) }`,
         test: `save('referralId', data.id);` }),
@@ -93,7 +102,7 @@ pm.test('prices shown, no gateway secrets', () => { pm.expect(c.adult_price).to.
         test: `pm.test('not accepted', () => pm.expect(res.success !== 1 || data.is_referral_code_valid === false).to.eql(true));` }),
       pub('Nusrat enters a friend\'s referral code', { path: 'check-referral-code', query: `{ referral_code: v('referralCode') }` }),
       pub('Nusrat submits with no tickets', { method: 'POST', path: 'booking-master', enc: 'body', body: booking({ who: 'nusrat', adults: 0 }), expect: { error: 'SELECT_AT_LEAST_ONE_ADULT_OR_CHILD' } }),
-      pub('Nusrat submits an expired coupon', { method: 'POST', path: 'booking-master', enc: 'body', body: booking({ who: 'nusrat', couponCode: 'NOPE0000' }), expect: { error: 'INVALID_COUPON_CODE' } }),
+      pub('Nusrat submits an unknown coupon', { method: 'POST', path: 'booking-master', enc: 'body', body: booking({ who: 'nusrat', couponCode: 'NOPE0000' }), expect: { error: 'INVALID_COUPON_CODE' } }),
       book('Nusrat books 2 adults and 1 child', 'nusrat', { adults: 2, children: 1, coupon: true, referral: true }),
       status('Nusrat sees the server price', 'nusrat', `const gross = 2 * Number(v('adultPrice')) + Number(v('childPrice'));
 pm.test('server priced it with the coupon', () => pm.expect(b.txn_amount).to.be.closeTo(gross - Math.min(gross * 0.1, 50), 0.01));`),
@@ -134,8 +143,28 @@ pm.test('server priced it with the coupon', () => pm.expect(b.txn_amount).to.be.
       req('Setup: Imran enters the fair (gate scan)', { path: 'scan-barcode', token: 'adminToken', enc: 'query', query: `{ barcode_string: ean13(v('imranBarcode')) }` }),
       find('Imran searches for the used ticket', "v('imranPhone')", "v('imranNumber')", { error: 'TICKET_ALREADY_USED' }),
     ]),
-    folder('05 Known gaps', [
+    folder('05 Farhana - mistakes and limits', [
+      ...[['an expired', 'expiredCoupon'], ['a switched-off', 'offCoupon']].flatMap(([label, c]) => [
+        pub(`Farhana checks ${label} coupon`, { path: 'check-coupon-code', query: `{ coupon_code: v('${c}') }`, expect: { error: 'INVALID_COUPON_CODE' } }),
+        pub(`Farhana books with ${label} coupon`, { method: 'POST', path: 'booking-master', body: booking({ who: 'farhana', couponCode: `{{${c}}}` }), expect: { error: 'INVALID_COUPON_CODE' } }),
+      ]),
+      pub('Farhana books below the coupon minimum', { method: 'POST', path: 'booking-master', body: booking({ who: 'farhana', couponCode: '{{minCoupon}}' }), expect: { error: 'COUPON_MIN_AMOUNT_NOT_MET' } }),
+      pub('Farhana enters a negative ticket count', { method: 'POST', path: 'booking-master', body: booking({ who: 'farhana', adults: -1, children: 2 }), expect: { error: 'INVALID_TICKET_QUANTITY' } }),
+      pub('Farhana enters half a ticket', { method: 'POST', path: 'booking-master', body: booking({ who: 'farhana', adults: 1.5 }), expect: { error: 'INVALID_TICKET_QUANTITY' } }),
+      pub('Farhana picks a bus stop that does not exist', { method: 'POST', path: 'booking-master', body: booking({ who: 'farhana', seats: 1, drop: 'Mars' }), expect: { error: 'INVALID_BUS_ROUTE' } }),
+      pub('Farhana pays for a booking that does not exist', { method: 'POST', path: 'initiate-payment', body: `{ booking_master_id: 'no-such-booking' }`, expect: { status: 200 },
+        test: `pm.test('refused', () => pm.expect(res.success).to.eql(0));` }),
+    ]),
+    folder('06 Guessing someone\'s ticket', [
+      pub('Setup: choose an unknown phone and ticket number', { path: 'check-referral-code', query: `{ referral_code: '1' }`, expect: { status: 200 },
+        pre: `save('guessPhone', '019' + digits(8)); save('guessTicket', '99' + digits(8));` }),
+      ...[1, 2, 3, 4, 5].map((n) => find(`Stranger guesses a ticket (${n} of 5)`, "v('guessPhone')", "v('guessTicket')", { error: 'TICKET_NOT_FOUND' })),
+      find('Stranger is blocked after five misses', "v('guessPhone')", "v('guessTicket')", { error: 'TOO_MANY_ATTEMPTS' }),
+    ]),
+    folder('07 Known gaps', [
       book('KNOWN: server accepts 11 adults although the page allows 10', 'farhana', { adults: 11 }),
+      book('KNOWN: server accepts 9 bus seats above the configured limit', 'farhana', { seats: 9 }),
+      book('KNOWN: server accepts a child with no adult', 'farhana', { adults: 0, children: 1 }),
     ]),
   ]),
 };

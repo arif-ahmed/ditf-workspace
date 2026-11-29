@@ -240,6 +240,249 @@
           }
         },
         {
+          "name": "Setup: create an expired coupon",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "save('expiredCoupon', 'EXP' + digits(6));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test('succeeds', () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res, 'JSON envelope').to.not.equal(null); pm.expect(res.success, JSON.stringify(res.error)).to.eql(1); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{adminUrl}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{expiredCoupon}}\",\n  \"discount_type\": 1,\n  \"discount_value\": 10,\n  \"start_date\": {{now-7200}},\n  \"end_date\": {{now-3600}},\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Setup: create a switched-off coupon",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "save('offCoupon', 'OFF' + digits(6));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test('succeeds', () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res, 'JSON envelope').to.not.equal(null); pm.expect(res.success, JSON.stringify(res.error)).to.eql(1); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{adminUrl}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{offCoupon}}\",\n  \"discount_type\": 1,\n  \"discount_value\": 10,\n  \"is_active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Setup: create a coupon with a high minimum",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "save('minCoupon', 'MIN' + digits(6));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test('succeeds', () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res, 'JSON envelope').to.not.equal(null); pm.expect(res.success, JSON.stringify(res.error)).to.eql(1); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{adminUrl}}/coupons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{minCoupon}}\",\n  \"discount_type\": 1,\n  \"discount_value\": 10,\n  \"min_amount\": 100000,\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "Setup: create a referral partner",
           "event": [
             {
@@ -606,7 +849,7 @@
           }
         },
         {
-          "name": "Nusrat submits an expired coupon",
+          "name": "Nusrat submits an unknown coupon",
           "event": [
             {
               "listen": "test",
@@ -2628,7 +2871,862 @@
       ]
     },
     {
-      "name": "05 Known gaps",
+      "name": "05 Farhana - mistakes and limits",
+      "item": [
+        {
+          "name": "Farhana checks an expired coupon",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: INVALID_COUPON_CODE\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"INVALID_COUPON_CODE\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{publicUrl}}/check-coupon-code?coupon_code={{expiredCoupon}}"
+          }
+        },
+        {
+          "name": "Farhana books with an expired coupon",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: INVALID_COUPON_CODE\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"INVALID_COUPON_CODE\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/booking-master",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"platform\": 2,\n  \"txn_amount\": 1,\n  \"booking_request_id\": \"{{uuid}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 1,\n    \"total_adult_amount\": 0,\n    \"total_child_quantity\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\",\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"coupon_info\": {\n    \"code\": \"{{expiredCoupon}}\"\n  },\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  },\n  \"user_referral_code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Farhana checks a switched-off coupon",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: INVALID_COUPON_CODE\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"INVALID_COUPON_CODE\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{publicUrl}}/check-coupon-code?coupon_code={{offCoupon}}"
+          }
+        },
+        {
+          "name": "Farhana books with a switched-off coupon",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: INVALID_COUPON_CODE\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"INVALID_COUPON_CODE\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/booking-master",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"platform\": 2,\n  \"txn_amount\": 1,\n  \"booking_request_id\": \"{{uuid}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 1,\n    \"total_adult_amount\": 0,\n    \"total_child_quantity\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\",\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"coupon_info\": {\n    \"code\": \"{{offCoupon}}\"\n  },\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  },\n  \"user_referral_code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Farhana books below the coupon minimum",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: COUPON_MIN_AMOUNT_NOT_MET\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"COUPON_MIN_AMOUNT_NOT_MET\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/booking-master",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"platform\": 2,\n  \"txn_amount\": 1,\n  \"booking_request_id\": \"{{uuid}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 1,\n    \"total_adult_amount\": 0,\n    \"total_child_quantity\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\",\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"coupon_info\": {\n    \"code\": \"{{minCoupon}}\"\n  },\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  },\n  \"user_referral_code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Farhana enters a negative ticket count",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: INVALID_TICKET_QUANTITY\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"INVALID_TICKET_QUANTITY\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/booking-master",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"platform\": 2,\n  \"txn_amount\": 1,\n  \"booking_request_id\": \"{{uuid}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": -1,\n    \"total_adult_amount\": 0,\n    \"total_child_quantity\": 2,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\",\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"coupon_info\": {},\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  },\n  \"user_referral_code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Farhana enters half a ticket",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: INVALID_TICKET_QUANTITY\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"INVALID_TICKET_QUANTITY\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/booking-master",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"platform\": 2,\n  \"txn_amount\": 1,\n  \"booking_request_id\": \"{{uuid}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 1.5,\n    \"total_adult_amount\": 0,\n    \"total_child_quantity\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\",\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"coupon_info\": {},\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  },\n  \"user_referral_code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Farhana picks a bus stop that does not exist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: INVALID_BUS_ROUTE\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"INVALID_BUS_ROUTE\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/booking-master",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"platform\": 2,\n  \"txn_amount\": 1,\n  \"booking_request_id\": \"{{uuid}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 1,\n    \"total_adult_amount\": 0,\n    \"total_child_quantity\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 1,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Mars\",\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"coupon_info\": {},\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  },\n  \"user_referral_code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Farhana pays for a booking that does not exist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test('HTTP 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('refused', () => pm.expect(res.success).to.eql(0));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/initiate-payment",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"booking_master_id\": \"no-such-booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Guessing someone's ticket",
+      "item": [
+        {
+          "name": "Setup: choose an unknown phone and ticket number",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "save('guessPhone', '019' + digits(8)); save('guessTicket', '99' + digits(8));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test('HTTP 200', () => pm.expect(pm.response.code).to.eql(200));",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{publicUrl}}/check-referral-code?referral_code=1"
+          }
+        },
+        {
+          "name": "Stranger guesses a ticket (1 of 5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: TICKET_NOT_FOUND\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"TICKET_NOT_FOUND\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/find-ticket",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"{{guessPhone}}\",\n  \"ticket_number\": \"{{guessTicket}}\",\n  \"payment_ref\": \"{{guessTicket}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Stranger guesses a ticket (2 of 5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: TICKET_NOT_FOUND\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"TICKET_NOT_FOUND\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/find-ticket",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"{{guessPhone}}\",\n  \"ticket_number\": \"{{guessTicket}}\",\n  \"payment_ref\": \"{{guessTicket}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Stranger guesses a ticket (3 of 5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: TICKET_NOT_FOUND\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"TICKET_NOT_FOUND\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/find-ticket",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"{{guessPhone}}\",\n  \"ticket_number\": \"{{guessTicket}}\",\n  \"payment_ref\": \"{{guessTicket}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Stranger guesses a ticket (4 of 5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: TICKET_NOT_FOUND\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"TICKET_NOT_FOUND\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/find-ticket",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"{{guessPhone}}\",\n  \"ticket_number\": \"{{guessTicket}}\",\n  \"payment_ref\": \"{{guessTicket}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Stranger guesses a ticket (5 of 5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: TICKET_NOT_FOUND\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"TICKET_NOT_FOUND\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/find-ticket",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"{{guessPhone}}\",\n  \"ticket_number\": \"{{guessTicket}}\",\n  \"payment_ref\": \"{{guessTicket}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Stranger is blocked after five misses",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test(\"refused: TOO_MANY_ATTEMPTS\", () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res && res.error && res.error[0]).to.eql(\"TOO_MANY_ATTEMPTS\"); });",
+                  "",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/find-ticket",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"{{guessPhone}}\",\n  \"ticket_number\": \"{{guessTicket}}\",\n  \"payment_ref\": \"{{guessTicket}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Known gaps",
       "item": [
         {
           "name": "KNOWN: server accepts 11 adults although the page allows 10",
@@ -2678,6 +3776,118 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"platform\": 2,\n  \"txn_amount\": 1,\n  \"booking_request_id\": \"{{uuid}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 11,\n    \"total_adult_amount\": 0,\n    \"total_child_quantity\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\",\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"coupon_info\": {},\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  },\n  \"user_referral_code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "KNOWN: server accepts 9 bus seats above the configured limit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test('succeeds', () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res, 'JSON envelope').to.not.equal(null); pm.expect(res.success, JSON.stringify(res.error)).to.eql(1); });",
+                  "save('farhanaBooking', data.booking_master_id);",
+                  "if (data.booking_master_id) save('farhanaPhone', JSON.parse(v('_plain')).trade_fair_ticket_booking_info.customer_phone_number);",
+                  "pm.test('booking id returned', () => pm.expect(data.booking_master_id).to.be.a('string'));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/booking-master",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"platform\": 2,\n  \"txn_amount\": 1,\n  \"booking_request_id\": \"{{uuid}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 1,\n    \"total_adult_amount\": 0,\n    \"total_child_quantity\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 9,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\",\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"coupon_info\": {},\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  },\n  \"user_referral_code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "KNOWN: server accepts a child with no adult",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "const CJS = require('crypto-js');",
+                  "const v = k => pm.variables.get(k);",
+                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
+                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+                  "const now = () => Math.floor(Date.now() / 1000);",
+                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+                  "let res = null; try { res = pm.response.json(); } catch (e) {}",
+                  "if (res && typeof res.data === 'string') {",
+                  "  try { res.data = JSON.parse(decrypt(res.data)); } catch (e) { pm.test('response data decrypts', () => { throw new Error('cannot decrypt data: check aesKey'); }); }",
+                  "}",
+                  "const data = (res && res.data) || {};",
+                  "if (res) console.log('response', JSON.stringify(res));",
+                  "pm.test('succeeds', () => { pm.expect(pm.response.code).to.eql(200); pm.expect(res, 'JSON envelope').to.not.equal(null); pm.expect(res.success, JSON.stringify(res.error)).to.eql(1); });",
+                  "save('farhanaBooking', data.booking_master_id);",
+                  "if (data.booking_master_id) save('farhanaPhone', JSON.parse(v('_plain')).trade_fair_ticket_booking_info.customer_phone_number);",
+                  "pm.test('booking id returned', () => pm.expect(data.booking_master_id).to.be.a('string'));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{publicUrl}}/booking-master",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"platform\": 2,\n  \"txn_amount\": 1,\n  \"booking_request_id\": \"{{uuid}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 0,\n    \"total_adult_amount\": 0,\n    \"total_child_quantity\": 1,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\",\n    \"customer_phone_number\": \"017{{random8}}\",\n    \"customer_dial_code\": \"+88\",\n    \"customer_email\": \"farhana@example.com\"\n  },\n  \"coupon_info\": {},\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  },\n  \"user_referral_code\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

@@ -107,6 +107,15 @@ pm.test('found with that phone', () => pm.expect(found.phone_number).to.eql(v('$
   }),
 ];
 
+/** Assertion: the reply mentions the value held in `variable`. */
+export const has = (variable) => `pm.test('reply contains ${variable}', () => { pm.expect(v('${variable}')).to.be.ok; pm.expect(JSON.stringify(data)).to.include(v('${variable}')); });`;
+
+/** Six wrong PINs on a throwaway account, then the right one: the account is locked. */
+export const lockout = (label, who) => [
+  ...[1, 2, 3, 4, 5].map((n) => login(`${label} guesses a wrong PIN (${n} of 5)`, 'locked', `v('${who}Phone')`, { pin: "'0000'", expect: { error: 'Login pin verification failed' } })),
+  login(`${label} is locked out even with the right PIN`, 'locked', `v('${who}Phone')`, { expect: { error: 'TOO_MANY_ATTEMPTS' } }),
+];
+
 export const folder = (name, item) => ({ name, item: item.flat() });
 
 const GUARD = `const local = u => /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?(\\/|$)/.test(u || '');

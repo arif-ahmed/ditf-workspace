@@ -5,9 +5,9 @@ database.
 
 | Collection | API | Journeys (folders, in order) |
 |---|---|---|
-| `ditf-web-portal` | public :9096 | Nusrat books fair tickets; Tanvir adds bus seats; Salma's payment fails then succeeds; Imran finds a lost ticket |
-| `ditf-client-portal` | admin :9097 | Admin (people, wallet, coupons, referrals, stalls, staff cards, bulk tickets, search, dashboard); admin staff; QR staff; ticket generator |
-| `ditf-mobile-app` | admin :9097 | Karim sells tickets; an agent with no balance; Rahim scans at the gate; a QR scanner |
+| `ditf-web-portal` | public :9096 | Nusrat books fair tickets; Tanvir adds bus seats; a failed then successful payment; a lost ticket; mistakes and limits; ticket-guessing lockout |
+| `ditf-client-portal` | admin :9097 | Admin (people, wallet, coupons, referrals, stalls, staff cards, bulk tickets, search, dashboard); admin staff; QR staff; ticket generator; mistakes, limits and lockout |
+| `ditf-mobile-app` | admin :9097, public :9096 | Karim sells tickets; an agent with no balance; two scanners at the gate; a web-bought ticket scanned at the gate; refused tickets, card limits and accounts |
 
 ## Run
 
