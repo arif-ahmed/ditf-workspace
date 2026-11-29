@@ -325,3 +325,8 @@ To add a case, add a `test(...)` to a file in `tests\client\specs` and call `sho
 helps; helpers (`loginAdmin`, `fillPerson`, `openList`, `submit`, toast checks) are in `specs\helpers.ts`.
 Behaviour found while writing the cases: the merchant-stall form accepts a duplicate stall number (no uniqueness check),
 and admin-staff rows have no detail page.
+
+## Postman collections
+
+One collection per app (web portal, client portal, mobile app) acting out its functions as named users. With the stack up
+on mocks: `.\postman\run.ps1` (needs `newman`), or import the files from `postman\` into Postman. See `postman/README.md`.

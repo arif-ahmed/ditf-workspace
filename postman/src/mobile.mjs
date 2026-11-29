@@ -1,0 +1,108 @@
+import { req, folder, collection, login, createUser } from './lib.mjs';
+
+const as = (token) => (name, o) => req(name, { token, ...o });
+const admin = as('adminToken'), karim = as('karimToken'), broke = as('brokeToken'), rahim = as('rahimToken'), qrs = as('qrsToken');
+const today = `{ date_field_name: 'created_date', start_date: now() - 86400, end_date: now() + 86400 }`;
+
+/** Sale body as booking_calculator.dart builds it. */
+const sale = (channel, adults = 1, children = 0, ref = '') => `(() => {
+  const phone = '1811' + digits(6);
+  const c = { customer_phone_number: phone, customer_dial_code: '+880', customer_email: '' };
+  return {
+    platform: 3, ...c, txn_status: 3, payment_channel: ${channel}, txn_ref_no: '${ref}', booking_request_id: uuid(), booked_by: v('karimId'),
+    trade_fair_ticket_booking_info: { total_adult_quantity: ${adults}, total_child_quantity: ${children}, total_adult_amount: 0, total_child_amount: 0, total_trade_fair_booking_amount: 0, ...c },
+    bus_ticket_booking_info: { total_seat: 0, total_bus_booking_amount: 0, pickup_point: 'DITF', drop_point: 'Gulshan' },
+    coupon_info: {}, txn_amount: 1, merchant_info: { merchant_id: v('merchantId') }
+  };
+})()`;
+
+const sell = (who, title, key, channel, adults, children, ref) => [
+  who(title, { method: 'POST', path: 'booking-master', enc: 'body', body: sale(channel, adults, children, ref),
+    test: `save('${key}Booking', data.booking_master_id);
+pm.test('sold, new balance returned', () => { pm.expect(data.booking_master_id).to.be.a('string'); pm.expect(data.balance).to.be.a('number'); });` }),
+  who(`Karim opens the receipt (${key})`, { path: 'booking-master/{{' + key + 'Booking}}', query: `{ booking_master_id: v('${key}Booking') }`,
+    test: `save('${key}Number', (data.booking_master || {}).booking_number);
+pm.test('paid, sold in the app', () => { pm.expect(data.booking_master.txn_status).to.eql(3); pm.expect(data.booking_master.platform).to.eql(3); });` }),
+  who(`Karim loads the receipt barcode (${key})`, { path: 'booking-barcode-details', query: `{ booking_master_id: v('${key}Booking') }`,
+    test: `const t = list(data)[0] || {};
+save('${key}Barcode', t.trade_fair_ticket_barcode); save('${key}Qr', t.booking_qr_string);
+pm.test('barcode and QR present', () => { pm.expect(t.trade_fair_ticket_barcode).to.be.ok; pm.expect(t.booking_qr_string).to.be.ok; });` }),
+];
+
+/** Gate journey: lookup, scan, rescan, staff card, history, counts. */
+const gate = (who, name, key) => [
+  who(`${name} scans the ticket`, { path: 'scan-barcode', enc: 'query', query: `{ barcode_string: ean13(v('${key}Barcode')), scanned_by: v('${name === 'Rahim' ? 'rahim' : 'qrs'}Id') }`,
+    test: `pm.test('admitted', () => pm.expect(data.booking_master_id).to.eql(v('${key}Booking')));` }),
+  who(`${name} scans the same ticket again`, { path: 'scan-barcode', enc: 'query', query: `{ barcode_string: ean13(v('${key}Barcode')) }`, expect: { error: 'Ticket already used' } }),
+  who(`${name} looks up when it was used`, { path: 'booking-barcode-details', query: `{ trade_fair_ticket_barcode: ean13(v('${key}Barcode')).slice(0, -1) }`,
+    test: `pm.test('scan time recorded', () => pm.expect(list(data)[0].trade_fair_ticket_barcode_scanned_date).to.be.above(0));` }),
+  who(`${name} opens the admitted booking`, { path: 'booking-master/{{' + key + 'Booking}}', query: `{ booking_master_id: v('${key}Booking') }` }),
+  who(`${name} scans an invalid barcode`, { path: 'scan-barcode', enc: 'query', query: `{ barcode_string: '2999999999999' }`, expect: { status: 200 },
+    test: `pm.test('refused', () => pm.expect(res.success).to.eql(0));` }),
+  who(`${name} scans a staff card`, { method: 'POST', path: 'scan-staff-qrcode', body: `{ staff_qrcode_string: v('cardString'), scanned_by: v('${name === 'Rahim' ? 'rahim' : 'qrs'}Id') }`,
+    test: `pm.test('scan counted', () => pm.expect(data.remaining_limit).to.be.a('number'));` }),
+  who(`${name} sees whose card it is`, { path: 'qr-codes-collector/{{collectorId}}' }),
+  who(`${name} opens scan history`, { path: 'booking-barcode-details', query: `{ scanned_by: v('${name === 'Rahim' ? 'rahim' : 'qrs'}Id'), skip: 0, limit: 10 }` }),
+  who(`${name} loads the history bookings`, { path: 'booking-master', enc: 'query', query: `{ id_filter: [v('${key}Booking')] }`,
+    test: `pm.test('that booking', () => pm.expect(list(data)[0].id).to.eql(v('${key}Booking')));` }),
+  who(`${name} checks today's scanned count`, { method: 'POST', path: 'total-records', body: `{ collection_name: 'booking_barcode_details', dropdown_filter: { trade_fair_ticket_barcode_valid: true, scanned_by: v('${name === 'Rahim' ? 'rahim' : 'qrs'}Id') }, search_filter: {}, date_filter: ${today} }`,
+    test: `pm.test('counted', () => pm.expect(data.total_count).to.be.at.least(1));` }),
+  who(`${name} checks today's adults and children`, { method: 'POST', path: 'total-adults-children', body: `{ start_date: now() - 86400, end_date: now() + 86400, scanned_by: v('${name === 'Rahim' ? 'rahim' : 'qrs'}Id') }` }),
+];
+
+export default {
+  file: 'ditf-mobile-app',
+  inventory: ['POST verify-login-pin', 'GET booking-user-master/{id}', 'GET booking-config', 'POST booking-master', 'GET booking-master/{id}', 'GET booking-master',
+    'GET booking-barcode-details', 'GET scan-barcode', 'POST scan-qr', 'POST scan-staff-qrcode', 'GET qr-codes-collector/{id}', 'POST total-records', 'POST total-adults-children', 'GET user-transaction-ledger'],
+  collection: collection('DITF Mobile App', { description: 'Agent and gate-staff app (:9097). Run folders top to bottom. Setup uses the back office to create this run\'s people and staff card.', headers: { version: '2' } }, [
+    folder('00 Setup (back office, not part of the app)', [
+      login('Setup: admin signs in', 'admin', "v('adminPhone')"),
+      createUser('karim', 'Karim Agent', 1),
+      createUser('broke', 'Rubel EmptyWallet', 1),
+      createUser('rahim', 'Rahim Scanner', 2),
+      createUser('qrs', 'Nusrat QrScanner', 7),
+      admin('Setup: top up Karim with 5000', { method: 'POST', path: 'update-user-balance', body: `{ user_id: v('karimId'), type: 1, amount: 5000 }` }),
+      admin('Setup: add a stall', { method: 'POST', path: 'merchant-stall-master', body: `{ stall_name: 'Cha Corner', stall_number: 'CC-' + digits(5) }`, test: `save('stallId', data.merchant_stall_master_id);` }),
+      admin('Setup: add a stall crew member', { method: 'POST', path: 'qr-codes-collector', body: `{ first_name: 'Kamal', last_name: 'Helper', dial_code: '+880', phone_number: '17' + digits(8), merchant_stall_master_id: v('stallId'), assigned_count: 1 }`, test: `save('collectorId', data.qr_codes_collector_id);` }),
+      admin('Setup: generate a staff card', { method: 'POST', path: 'generate-qr-codes', body: `{ qr_label: 'Mobile demo', qr_count: 1, scan_limit: 5 }`, test: `save('qrBatchId', data.id);` }),
+      admin('Setup: read the card', { path: 'staff-qr-codes', query: `{ staff_qr_generator_id: v('qrBatchId') }`,
+        test: `const c = list(data)[0] || {}; save('cardId', c.id || c._id); save('cardString', c.staff_qr_string);
+pm.test('card string present', () => pm.expect(c.staff_qr_string).to.be.ok);` }),
+      admin('Setup: assign the card', { method: 'PUT', path: 'staff-qr-codes', body: `{ id: v('cardId'), is_assigned: true, qr_codes_collector_id: v('collectorId'), merchant_stall_master_id: v('stallId') }` }),
+    ]),
+    folder('01 Karim - ticket agent', [
+      login('Karim mistypes the PIN', 'bad', "v('karimPhone')", { pin: "'0000'", expect: { error: 'Login pin verification failed' } }),
+      login('Karim signs in', 'karim', "v('karimPhone')"),
+      karim('Karim sees balance on the home screen', { path: 'booking-user-master/{{karimId}}', query: `{ user_id: v('karimId') }`,
+        test: `pm.test('balance 5000', () => pm.expect(data.booking_user_master.balance).to.eql(5000));` }),
+      karim('Karim opens the sale screen (prices)', { path: 'booking-config', enc: 'query', query: `{ merchant_id: v('merchantId') }`,
+        test: `pm.test('prices', () => pm.expect(list(data.booking_configs)[0].adult_price).to.be.above(0));` }),
+      sell(karim, 'Karim sells 2 adults for cash', 'cash', 1, 2, 0),
+      sell(karim, 'Karim sells 1 adult and 1 child paid online', 'online', 2, 1, 1, 'BKS12345'),
+      karim('Karim opens booking history', { path: 'booking-master', enc: 'query', query: `{ booking_number: '', booked_by: v('karimId'), skip: 0, limit: 10 }`,
+        test: `pm.test('only own sales', () => list(data).forEach(b => pm.expect(b.booked_by).to.eql(v('karimId'))));` }),
+      karim('Karim searches history by booking number', { path: 'booking-master', enc: 'query', query: `{ booking_number: v('cashNumber'), booked_by: v('karimId'), skip: 0, limit: 10 }` }),
+      karim('Karim opens transaction history', { path: 'user-transaction-ledger', query: `{ user_id: v('karimId') }`,
+        test: `pm.test('top-up and two sales', () => pm.expect(list(data)).to.have.lengthOf(3));` }),
+      karim('Karim cannot admit visitors', { path: 'scan-barcode', enc: 'query', query: `{ barcode_string: ean13(v('cashBarcode')) }`, expect: { status: 403 } }),
+    ]),
+    folder('02 Rubel - agent with no balance', [
+      login('Rubel signs in', 'broke', "v('brokePhone')"),
+      broke('Rubel cannot sell without balance', { method: 'POST', path: 'booking-master', enc: 'body', body: sale(1).replace("v('karimId')", "v('brokeId')"), expect: { error: 'Insufficient balance.' } }),
+    ]),
+    folder('03 Rahim - ticket scanner', [
+      login('Rahim signs in', 'rahim', "v('rahimPhone')"),
+      rahim('Rahim loads profile', { path: 'booking-user-master/{{rahimId}}', query: `{ user_id: v('rahimId') }` }),
+      rahim('Rahim checks the barcode before scanning', { path: 'booking-barcode-details', query: `{ trade_fair_ticket_barcode: ean13(v('cashBarcode')).slice(0, -1) }` }),
+      gate(rahim, 'Rahim', 'cash'),
+      rahim('Rahim cannot sell tickets', { method: 'POST', path: 'booking-master', enc: 'body', body: sale(1), expect: { status: 403 } }),
+    ]),
+    folder('04 Nusrat - QR scanner', [
+      login('Nusrat signs in', 'qrs', "v('qrsPhone')"),
+      qrs('Nusrat scans the receipt QR', { method: 'POST', path: 'scan-qr', body: `{ qrcode_string: v('onlineQr') }`,
+        test: `pm.test('finds the booking', () => pm.expect(data.booking_master_id).to.eql(v('onlineBooking')));` }),
+      qrs('Nusrat scans an unknown QR', { method: 'POST', path: 'scan-qr', body: `{ qrcode_string: 'not-a-ticket' }`, expect: { error: 'Invalid QR code.' } }),
+      gate(qrs, 'Nusrat', 'online'),
+    ]),
+  ]),
+};
