@@ -18,28 +18,30 @@ const lines = s => s.split('\n');
 // Wrapped in a function: the sandbox already owns names such as `data`.
 const script = (listen, code) => ({ listen, script: { type: 'text/javascript', exec: lines(`(() => {\n${code}\n})();`) } });
 
+// Turns a source expression into the readable JSON a tester sees; run-time values become {{variables}}.
+const NOW = 1e15;
+const render = (expr) => new Function('v', 'uuid', 'digits', 'now', 'ean13', `return (${expr});`)(
+  k => `{{${k}}}`, () => '{{uuid}}', n => `{{random${n}}}`, () => NOW,
+  x => x.replace(/^\{\{(\w+)\}\}$/, '{{ean13:$1}}'));
+const template = (value, indent) => JSON.stringify(value, (k, x) => (typeof x === 'number' && x > NOW / 2 ? `__now${x - NOW}__` : x), indent)
+  .replace(/"__now(-?\d+)__"/g, (m, d) => `{{now${d === '0' ? '' : (d > 0 ? '+' : '') + d}}}`);
+
 /**
- * body / query are JavaScript expression source, evaluated just before sending (use v('name') for variables).
- * enc: 'body' | 'query' encrypts body or query (query is then sent as requested_data).
+ * body / query are JavaScript expression source, rendered at build time into the request's Body tab / URL.
+ * The collection scripts encrypt what the API expects encrypted (booking-config, scan-barcode etc. via requested_data).
+ * enc: 'query' sends the query as one requested_data JSON parameter.
  * expect: 'ok' | { error, status? } | { status }
  */
 export function req(name, { method = 'GET', path, base = '{{adminUrl}}', token, query, body, enc, expect = 'ok', pre = '', test = '', followRedirects = true } = {}) {
   let url = path.startsWith('{{') ? path : `${base}/${path}`;
   const header = [];
-  let before = pre ? pre + '\n' : '';
   if (token) header.push({ key: 'Authorization', value: `Token {{${token}}}` });
-  if (query && enc === 'query') {
-    before += `const q = ${query};\nconsole.log('request', JSON.stringify(q));\npm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));\n`;
-    url += '?requested_data={{_query}}';
-  } else if (query) {
-    before += `const q = ${query};\npm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));\n`;
-    url += '?{{_query}}';
-  }
+  if (query && enc === 'query') url += `?requested_data=${template(render(query))}`;
+  else if (query) url += '?' + Object.entries(render(query)).map(([k, x]) => `${k}=${typeof x === 'number' && x > NOW / 2 ? JSON.parse(template([x]).replace(/\{\{[^}]+\}\}/, m => `"${m}"`))[0] : x}`).join('&');
   const request = { method, header, url };
   if (body) {
-    before += `const b = ${body};\nconsole.log('request', JSON.stringify(b));\npm.variables.set('_body', ${enc === 'body' ? 'encrypt(JSON.stringify(b))' : 'JSON.stringify(b)'});\n`;
-    header.push({ key: 'Content-Type', value: enc === 'body' ? 'text/plain' : 'application/json' });
-    request.body = { mode: 'raw', raw: '{{_body}}' };
+    header.push({ key: 'Content-Type', value: 'application/json' });
+    request.body = { mode: 'raw', raw: template(render(body), 2), options: { raw: { language: 'json' } } };
   }
 
   let after = `let res = null; try { res = pm.response.json(); } catch (e) {}
@@ -58,7 +60,8 @@ if (res) console.log('response', JSON.stringify(res));
   }
   after += test;
 
-  const item = { name, event: [script('prerequest', HELPERS + before), script('test', HELPERS + after)], request };
+  const item = { name, event: [script('test', HELPERS + after)], request };
+  if (pre) item.event.unshift(script('prerequest', HELPERS + pre));
   if (!followRedirects) item.protocolProfileBehavior = { followRedirects: false };
   item.meta = { method, path };
   return item;
@@ -115,11 +118,55 @@ const GUARD = `const local = u => /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\
 });
 pm.request.headers.upsert({ key: 'RequestID', value: pm.variables.replaceIn('{{$guid}}').replace(/-/g, '') });`;
 
+// Runs before every request, including ones a tester adds by hand.
+const PREPARE = `const body = (pm.request.body && pm.request.body.mode === 'raw' && pm.request.body.raw) || '';
+const used = (pm.request.url.toString() + body).match(/\\{\\{[^{}]+\\}\\}/g) || [];
+used.map(t => t.slice(2, -2)).forEach(name => {
+  let m;
+  if (name === 'uuid') pm.variables.set(name, uuid());
+  else if ((m = name.match(/^random(\\d+)$/))) pm.variables.set(name, digits(Number(m[1])));
+  else if ((m = name.match(/^now([+-]\\d+)?$/))) pm.variables.set(name, String(now() + Number(m[1] || 0)));
+  else if ((m = name.match(/^ean13:(\\w+)$/))) pm.variables.set(name, ean13(String(v(m[1]))));
+});
+
+pm.variables.set('_plain', '');
+const readable = (text, where) => {
+  try { const o = JSON.parse(text); pm.variables.set('_plain', JSON.stringify(o)); console.log('request', text); return true; }
+  catch (e) { pm.test(where + ' is valid JSON', () => { throw new Error(e.message); }); return false; }
+};
+const target = pm.variables.replaceIn(pm.request.url.toString());
+if (pm.request.method === 'POST' && /\\/(booking-master|initiate-payment|find-ticket)(\\?|$)/.test(target)) {
+  const text = pm.variables.replaceIn(body).trim();
+  if (text.startsWith('{') && readable(text, 'Body')) {
+    pm.request.body.update({ mode: 'raw', raw: encrypt(JSON.stringify(JSON.parse(text))) });
+    pm.request.headers.upsert({ key: 'Content-Type', value: 'text/plain' });
+  }
+}
+const param = pm.request.url.query.all().find(q => q.key === 'requested_data');
+if (param) {
+  const text = pm.variables.replaceIn(String(param.value)).trim();
+  if (text.startsWith('{') && readable(text, 'requested_data')) param.value = encodeURIComponent(encrypt(JSON.stringify(JSON.parse(text))));
+}`;
+
+// Runs after every request: decrypts the reply and shows both sides in the Visualize tab.
+// Handlebars escapes the values, so response text cannot inject markup.
+const SHOW = `let res = null; try { res = pm.response.json(); } catch (e) {}
+if (res && typeof res.data === 'string') { try { res.data = JSON.parse(decrypt(res.data)); } catch (e) {} }
+const pretty = text => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch (e) { return text; } };
+const sent = v('_plain') || pm.variables.replaceIn((pm.request.body && pm.request.body.raw) || '');
+pm.visualizer.set('<style>body{font-family:sans-serif}pre{background:#f4f4f4;color:#111;padding:8px;white-space:pre-wrap;word-break:break-word}</style>'
+  + '<h3>Response {{status}}</h3><pre>{{response}}</pre><h3>Request sent</h3><p>{{target}}</p><pre>{{request}}</pre>', {
+  status: pm.response.code,
+  response: res ? JSON.stringify(res, null, 2) : '(not JSON, see the Body tab)',
+  target: pm.request.method + ' ' + pm.variables.replaceIn(pm.request.url.toString()).split('?')[0],
+  request: sent ? pretty(sent) : '(no body: see the Params tab)',
+});`;
+
 export function collection(name, { description, headers = {} }, folders) {
   const extra = Object.entries(headers).map(([k, x]) => `pm.request.headers.upsert({ key: '${k}', value: '${x}' });`).join('\n');
   return {
     info: { name, description, schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
-    event: [script('prerequest', GUARD + '\n' + extra)],
+    event: [script('prerequest', HELPERS + GUARD + '\n' + extra + '\n' + PREPARE), script('test', HELPERS + SHOW)],
     item: folders,
   };
 }

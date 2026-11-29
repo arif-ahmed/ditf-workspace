@@ -5,7 +5,7 @@ const pub = (name, o) => req(name, { base: P, ...o });
 
 /** Booking body as the web portal sends it. */
 const booking = ({ who, adults = 1, children = 0, seats = 0, coupon = false, referral = false, couponCode, drop = 'Gulshan' }) => `(() => {
-  const phone = v('${who}Phone');
+  const phone = '017' + digits(8);
   const c = { customer_phone_number: phone, customer_dial_code: '+88', customer_email: '${who}@example.com' };
   return {
     platform: 2, txn_amount: 1, booking_request_id: uuid(),
@@ -19,12 +19,10 @@ const booking = ({ who, adults = 1, children = 0, seats = 0, coupon = false, ref
 
 const book = (title, who, opts = {}) => pub(title, {
   method: 'POST', path: 'booking-master', enc: 'body', body: booking({ who, ...opts }),
-  pre: `if (!v('${who}Phone')) save('${who}Phone', '017' + digits(8));`,
   test: `save('${who}Booking', data.booking_master_id);
+if (data.booking_master_id) save('${who}Phone', JSON.parse(v('_plain')).trade_fair_ticket_booking_info.customer_phone_number);
 pm.test('booking id returned', () => pm.expect(data.booking_master_id).to.be.a('string'));`,
 });
-
-const newCustomer = (who) => `save('${who}Phone', '017' + digits(8));`;
 
 const status = (title, who, check) => pub(title, { path: `booking-master/{{${who}Booking}}`, test: `const b = data.booking_master || {};
 save('${who}Number', b.booking_number);
@@ -84,7 +82,7 @@ save('referralCode', mine.referral_code);
 pm.test('referral code found', () => pm.expect(mine.referral_code).to.be.a('string'));` }),
     ]),
     folder('01 Nusrat - family visitor books fair tickets', [
-      pub('Nusrat opens the booking page (prices and routes)', { path: 'booking-config', enc: 'query', query: `{ merchant_id: v('merchantId') }`, pre: newCustomer('nusrat'),
+      pub('Nusrat opens the booking page (prices and routes)', { path: 'booking-config', enc: 'query', query: `{ merchant_id: v('merchantId') }`,
         test: `const c = list(data.booking_configs)[0] || {};
 save('adultPrice', c.adult_price); save('childPrice', c.child_price); save('busPrice', ((c.seat_price_matrix || {}).DITF || {}).Gulshan);
 pm.test('prices shown, no gateway secrets', () => { pm.expect(c.adult_price).to.be.above(0); pm.expect(JSON.stringify(c)).to.not.include('client_secret_key'); });` }),

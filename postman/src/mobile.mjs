@@ -34,7 +34,7 @@ const gate = (who, name, key) => [
   who(`${name} scans the ticket`, { path: 'scan-barcode', enc: 'query', query: `{ barcode_string: ean13(v('${key}Barcode')), scanned_by: v('${name === 'Rahim' ? 'rahim' : 'qrs'}Id') }`,
     test: `pm.test('admitted', () => pm.expect(data.booking_master_id).to.eql(v('${key}Booking')));` }),
   who(`${name} scans the same ticket again`, { path: 'scan-barcode', enc: 'query', query: `{ barcode_string: ean13(v('${key}Barcode')) }`, expect: { error: 'Ticket already used' } }),
-  who(`${name} looks up when it was used`, { path: 'booking-barcode-details', query: `{ trade_fair_ticket_barcode: ean13(v('${key}Barcode')).slice(0, -1) }`,
+  who(`${name} looks up when it was used`, { path: 'booking-barcode-details', query: `{ trade_fair_ticket_barcode: v('${key}Barcode') }`,
     test: `pm.test('scan time recorded', () => pm.expect(list(data)[0].trade_fair_ticket_barcode_scanned_date).to.be.above(0));` }),
   who(`${name} opens the admitted booking`, { path: 'booking-master/{{' + key + 'Booking}}', query: `{ booking_master_id: v('${key}Booking') }` }),
   who(`${name} scans an invalid barcode`, { path: 'scan-barcode', enc: 'query', query: `{ barcode_string: '2999999999999' }`, expect: { status: 200 },
@@ -93,7 +93,7 @@ pm.test('card string present', () => pm.expect(c.staff_qr_string).to.be.ok);` })
     folder('03 Rahim - ticket scanner', [
       login('Rahim signs in', 'rahim', "v('rahimPhone')"),
       rahim('Rahim loads profile', { path: 'booking-user-master/{{rahimId}}', query: `{ user_id: v('rahimId') }` }),
-      rahim('Rahim checks the barcode before scanning', { path: 'booking-barcode-details', query: `{ trade_fair_ticket_barcode: ean13(v('cashBarcode')).slice(0, -1) }` }),
+      rahim('Rahim checks the barcode before scanning', { path: 'booking-barcode-details', query: `{ trade_fair_ticket_barcode: v('cashBarcode') }` }),
       gate(rahim, 'Rahim', 'cash'),
       rahim('Rahim cannot sell tickets', { method: 'POST', path: 'booking-master', enc: 'body', body: sale(1), expect: { status: 403 } }),
     ]),

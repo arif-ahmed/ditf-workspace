@@ -25,8 +25,19 @@ In the Postman app: import the three `*.postman_collection.json` files and `ditf
 **DITF Local**, then use **Run collection**. Sending requests one by one also works: run `00 Setup` first, then a folder
 from the top. Requests that wait for a ticket or batch retry only in a collection run; when sending by hand, send again.
 
-- Readable requests and decrypted responses are in the Postman console. Request values are edited in the request's
-  **Pre-request Script** (`const b = ...` or `const q = ...`); the body holds the encrypted or generated result.
+## Writing and reading payloads
+
+Type plain JSON; never encrypt anything yourself.
+
+| You want to | Do this |
+|---|---|
+| Change a POST payload | Edit the **Body** tab |
+| Change a GET query | Edit the **Params** tab (`requested_data` holds plain JSON where the API wants it encrypted) |
+| Read the reply | Open the response's **Visualize** tab (the Body tab shows what came over the wire, encrypted for some endpoints) |
+
+Values like `{{uuid}}`, `{{random8}}`, `{{now+86400}}` and `{{ean13:cashBarcode}}` are filled in when you send; replace any
+of them with your own value. New requests added inside a collection are encrypted and decrypted the same way.
+
 - Requests named `Setup:` or in `00 Setup` use the back office to prepare data; the app itself does not make them.
 - `KNOWN:` requests assert current behaviour that looks like a defect.
 - The collections refuse any API or mock URL that is not `localhost` / `127.0.0.1`.

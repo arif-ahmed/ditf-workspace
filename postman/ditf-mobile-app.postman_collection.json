@@ -11,6 +11,18 @@
         "type": "text/javascript",
         "exec": [
           "(() => {",
+          "const CJS = require('crypto-js');",
+          "const v = k => pm.variables.get(k);",
+          "const save = (k, val) => pm.collectionVariables.set(k, val);",
+          "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+          "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+          "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+          "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+          "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+          "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+          "const now = () => Math.floor(Date.now() / 1000);",
+          "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+          "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
           "const local = u => /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?(\\/|$)/.test(u || '');",
           "['publicUrl', 'adminUrl', 'mockCheckoutUrl'].forEach(k => {",
           "  if (pm.environment.get(k) && !local(pm.environment.get(k))) {",
@@ -20,6 +32,67 @@
           "});",
           "pm.request.headers.upsert({ key: 'RequestID', value: pm.variables.replaceIn('{{$guid}}').replace(/-/g, '') });",
           "pm.request.headers.upsert({ key: 'version', value: '2' });",
+          "const body = (pm.request.body && pm.request.body.mode === 'raw' && pm.request.body.raw) || '';",
+          "const used = (pm.request.url.toString() + body).match(/\\{\\{[^{}]+\\}\\}/g) || [];",
+          "used.map(t => t.slice(2, -2)).forEach(name => {",
+          "  let m;",
+          "  if (name === 'uuid') pm.variables.set(name, uuid());",
+          "  else if ((m = name.match(/^random(\\d+)$/))) pm.variables.set(name, digits(Number(m[1])));",
+          "  else if ((m = name.match(/^now([+-]\\d+)?$/))) pm.variables.set(name, String(now() + Number(m[1] || 0)));",
+          "  else if ((m = name.match(/^ean13:(\\w+)$/))) pm.variables.set(name, ean13(String(v(m[1]))));",
+          "});",
+          "",
+          "pm.variables.set('_plain', '');",
+          "const readable = (text, where) => {",
+          "  try { const o = JSON.parse(text); pm.variables.set('_plain', JSON.stringify(o)); console.log('request', text); return true; }",
+          "  catch (e) { pm.test(where + ' is valid JSON', () => { throw new Error(e.message); }); return false; }",
+          "};",
+          "const target = pm.variables.replaceIn(pm.request.url.toString());",
+          "if (pm.request.method === 'POST' && /\\/(booking-master|initiate-payment|find-ticket)(\\?|$)/.test(target)) {",
+          "  const text = pm.variables.replaceIn(body).trim();",
+          "  if (text.startsWith('{') && readable(text, 'Body')) {",
+          "    pm.request.body.update({ mode: 'raw', raw: encrypt(JSON.stringify(JSON.parse(text))) });",
+          "    pm.request.headers.upsert({ key: 'Content-Type', value: 'text/plain' });",
+          "  }",
+          "}",
+          "const param = pm.request.url.query.all().find(q => q.key === 'requested_data');",
+          "if (param) {",
+          "  const text = pm.variables.replaceIn(String(param.value)).trim();",
+          "  if (text.startsWith('{') && readable(text, 'requested_data')) param.value = encodeURIComponent(encrypt(JSON.stringify(JSON.parse(text))));",
+          "}",
+          "})();"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "(() => {",
+          "const CJS = require('crypto-js');",
+          "const v = k => pm.variables.get(k);",
+          "const save = (k, val) => pm.collectionVariables.set(k, val);",
+          "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
+          "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
+          "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
+          "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
+          "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
+          "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
+          "const now = () => Math.floor(Date.now() / 1000);",
+          "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
+          "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
+          "let res = null; try { res = pm.response.json(); } catch (e) {}",
+          "if (res && typeof res.data === 'string') { try { res.data = JSON.parse(decrypt(res.data)); } catch (e) {} }",
+          "const pretty = text => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch (e) { return text; } };",
+          "const sent = v('_plain') || pm.variables.replaceIn((pm.request.body && pm.request.body.raw) || '');",
+          "pm.visualizer.set('<style>body{font-family:sans-serif}pre{background:#f4f4f4;color:#111;padding:8px;white-space:pre-wrap;word-break:break-word}</style>'",
+          "  + '<h3>Response {{status}}</h3><pre>{{response}}</pre><h3>Request sent</h3><p>{{target}}</p><pre>{{request}}</pre>', {",
+          "  status: pm.response.code,",
+          "  response: res ? JSON.stringify(res, null, 2) : '(not JSON, see the Body tab)',",
+          "  target: pm.request.method + ' ' + pm.variables.replaceIn(pm.request.url.toString()).split('?')[0],",
+          "  request: sent ? pretty(sent) : '(no body: see the Params tab)',",
+          "});",
           "})();"
         ]
       }
@@ -32,32 +105,6 @@
         {
           "name": "Setup: admin signs in",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { phone_number: v('adminPhone'), login_pin: v('pin') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -102,7 +149,12 @@
             "url": "{{adminUrl}}/verify-login-pin",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"phone_number\": \"{{adminPhone}}\",\n  \"login_pin\": \"{{pin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
@@ -128,10 +180,6 @@
                   "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
                   "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
                   "save('karimPhone', '17' + digits(8));",
-                  "const b = { user_details: [{ first_name: \"Karim\", last_name: \"Agent\", dial_code: '+880', phone_number: v('karimPhone'), login_pin: v('pin'), user_role: 1, printer_type: 1 }] };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
                   "})();"
                 ]
               }
@@ -182,38 +230,18 @@
             "url": "{{adminUrl}}/save-users-details",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"user_details\": [\n    {\n      \"first_name\": \"Karim\",\n      \"last_name\": \"Agent\",\n      \"dial_code\": \"+880\",\n      \"phone_number\": \"{{karimPhone}}\",\n      \"login_pin\": \"{{pin}}\",\n      \"user_role\": 1,\n      \"printer_type\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Karim Agent: find account by phone",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { user_role: 1, search_keyword: v('karimPhone'), skip: 0, limit: 10 };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -255,7 +283,7 @@
                 "value": "Token {{adminToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-user-master?{{_query}}"
+            "url": "{{adminUrl}}/booking-user-master?user_role=1&search_keyword={{karimPhone}}&skip=0&limit=10"
           }
         },
         {
@@ -280,10 +308,6 @@
                   "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
                   "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
                   "save('brokePhone', '17' + digits(8));",
-                  "const b = { user_details: [{ first_name: \"Rubel\", last_name: \"EmptyWallet\", dial_code: '+880', phone_number: v('brokePhone'), login_pin: v('pin'), user_role: 1, printer_type: 1 }] };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
                   "})();"
                 ]
               }
@@ -334,38 +358,18 @@
             "url": "{{adminUrl}}/save-users-details",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"user_details\": [\n    {\n      \"first_name\": \"Rubel\",\n      \"last_name\": \"EmptyWallet\",\n      \"dial_code\": \"+880\",\n      \"phone_number\": \"{{brokePhone}}\",\n      \"login_pin\": \"{{pin}}\",\n      \"user_role\": 1,\n      \"printer_type\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Rubel EmptyWallet: find account by phone",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { user_role: 1, search_keyword: v('brokePhone'), skip: 0, limit: 10 };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -407,7 +411,7 @@
                 "value": "Token {{adminToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-user-master?{{_query}}"
+            "url": "{{adminUrl}}/booking-user-master?user_role=1&search_keyword={{brokePhone}}&skip=0&limit=10"
           }
         },
         {
@@ -432,10 +436,6 @@
                   "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
                   "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
                   "save('rahimPhone', '17' + digits(8));",
-                  "const b = { user_details: [{ first_name: \"Rahim\", last_name: \"Scanner\", dial_code: '+880', phone_number: v('rahimPhone'), login_pin: v('pin'), user_role: 2, printer_type: 1 }] };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
                   "})();"
                 ]
               }
@@ -486,38 +486,18 @@
             "url": "{{adminUrl}}/save-users-details",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"user_details\": [\n    {\n      \"first_name\": \"Rahim\",\n      \"last_name\": \"Scanner\",\n      \"dial_code\": \"+880\",\n      \"phone_number\": \"{{rahimPhone}}\",\n      \"login_pin\": \"{{pin}}\",\n      \"user_role\": 2,\n      \"printer_type\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Rahim Scanner: find account by phone",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { user_role: 2, search_keyword: v('rahimPhone'), skip: 0, limit: 10 };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -559,7 +539,7 @@
                 "value": "Token {{adminToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-user-master?{{_query}}"
+            "url": "{{adminUrl}}/booking-user-master?user_role=2&search_keyword={{rahimPhone}}&skip=0&limit=10"
           }
         },
         {
@@ -584,10 +564,6 @@
                   "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
                   "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
                   "save('qrsPhone', '17' + digits(8));",
-                  "const b = { user_details: [{ first_name: \"Nusrat\", last_name: \"QrScanner\", dial_code: '+880', phone_number: v('qrsPhone'), login_pin: v('pin'), user_role: 7, printer_type: 1 }] };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
                   "})();"
                 ]
               }
@@ -638,38 +614,18 @@
             "url": "{{adminUrl}}/save-users-details",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"user_details\": [\n    {\n      \"first_name\": \"Nusrat\",\n      \"last_name\": \"QrScanner\",\n      \"dial_code\": \"+880\",\n      \"phone_number\": \"{{qrsPhone}}\",\n      \"login_pin\": \"{{pin}}\",\n      \"user_role\": 7,\n      \"printer_type\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Nusrat QrScanner: find account by phone",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { user_role: 7, search_keyword: v('qrsPhone'), skip: 0, limit: 10 };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -711,38 +667,12 @@
                 "value": "Token {{adminToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-user-master?{{_query}}"
+            "url": "{{adminUrl}}/booking-user-master?user_role=7&search_keyword={{qrsPhone}}&skip=0&limit=10"
           }
         },
         {
           "name": "Setup: top up Karim with 5000",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { user_id: v('karimId'), type: 1, amount: 5000 };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -789,39 +719,18 @@
             "url": "{{adminUrl}}/update-user-balance",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"user_id\": \"{{karimId}}\",\n  \"type\": 1,\n  \"amount\": 5000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Setup: add a stall",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { stall_name: 'Cha Corner', stall_number: 'CC-' + digits(5) };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -868,39 +777,18 @@
             "url": "{{adminUrl}}/merchant-stall-master",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"stall_name\": \"Cha Corner\",\n  \"stall_number\": \"CC-{{random5}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Setup: add a stall crew member",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { first_name: 'Kamal', last_name: 'Helper', dial_code: '+880', phone_number: '17' + digits(8), merchant_stall_master_id: v('stallId'), assigned_count: 1 };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -947,39 +835,18 @@
             "url": "{{adminUrl}}/qr-codes-collector",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"first_name\": \"Kamal\",\n  \"last_name\": \"Helper\",\n  \"dial_code\": \"+880\",\n  \"phone_number\": \"17{{random8}}\",\n  \"merchant_stall_master_id\": \"{{stallId}}\",\n  \"assigned_count\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Setup: generate a staff card",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { qr_label: 'Mobile demo', qr_count: 1, scan_limit: 5 };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1026,38 +893,18 @@
             "url": "{{adminUrl}}/generate-qr-codes",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"qr_label\": \"Mobile demo\",\n  \"qr_count\": 1,\n  \"scan_limit\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Setup: read the card",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { staff_qr_generator_id: v('qrBatchId') };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1098,38 +945,12 @@
                 "value": "Token {{adminToken}}"
               }
             ],
-            "url": "{{adminUrl}}/staff-qr-codes?{{_query}}"
+            "url": "{{adminUrl}}/staff-qr-codes?staff_qr_generator_id={{qrBatchId}}"
           }
         },
         {
           "name": "Setup: assign the card",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { id: v('cardId'), is_assigned: true, qr_codes_collector_id: v('collectorId'), merchant_stall_master_id: v('stallId') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1176,7 +997,12 @@
             "url": "{{adminUrl}}/staff-qr-codes",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"id\": \"{{cardId}}\",\n  \"is_assigned\": true,\n  \"qr_codes_collector_id\": \"{{collectorId}}\",\n  \"merchant_stall_master_id\": \"{{stallId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         }
@@ -1188,32 +1014,6 @@
         {
           "name": "Karim mistypes the PIN",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { phone_number: v('karimPhone'), login_pin: '0000' };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1256,39 +1056,18 @@
             "url": "{{adminUrl}}/verify-login-pin",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"phone_number\": \"{{karimPhone}}\",\n  \"login_pin\": \"0000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Karim signs in",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { phone_number: v('karimPhone'), login_pin: v('pin') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1333,38 +1112,18 @@
             "url": "{{adminUrl}}/verify-login-pin",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"phone_number\": \"{{karimPhone}}\",\n  \"login_pin\": \"{{pin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Karim sees balance on the home screen",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { user_id: v('karimId') };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1404,38 +1163,12 @@
                 "value": "Token {{karimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-user-master/{{karimId}}?{{_query}}"
+            "url": "{{adminUrl}}/booking-user-master/{{karimId}}?user_id={{karimId}}"
           }
         },
         {
           "name": "Karim opens the sale screen (prices)",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { merchant_id: v('merchantId') };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1475,47 +1208,12 @@
                 "value": "Token {{karimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-config?requested_data={{_query}}"
+            "url": "{{adminUrl}}/booking-config?requested_data={\"merchant_id\":\"{{merchantId}}\"}"
           }
         },
         {
           "name": "Karim sells 2 adults for cash",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = (() => {",
-                  "  const phone = '1811' + digits(6);",
-                  "  const c = { customer_phone_number: phone, customer_dial_code: '+880', customer_email: '' };",
-                  "  return {",
-                  "    platform: 3, ...c, txn_status: 3, payment_channel: 1, txn_ref_no: '', booking_request_id: uuid(), booked_by: v('karimId'),",
-                  "    trade_fair_ticket_booking_info: { total_adult_quantity: 2, total_child_quantity: 0, total_adult_amount: 0, total_child_amount: 0, total_trade_fair_booking_amount: 0, ...c },",
-                  "    bus_ticket_booking_info: { total_seat: 0, total_bus_booking_amount: 0, pickup_point: 'DITF', drop_point: 'Gulshan' },",
-                  "    coupon_info: {}, txn_amount: 1, merchant_info: { merchant_id: v('merchantId') }",
-                  "  };",
-                  "})();",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', encrypt(JSON.stringify(b)));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1557,44 +1255,24 @@
               },
               {
                 "key": "Content-Type",
-                "value": "text/plain"
+                "value": "application/json"
               }
             ],
             "url": "{{adminUrl}}/booking-master",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"platform\": 3,\n  \"customer_phone_number\": \"1811{{random6}}\",\n  \"customer_dial_code\": \"+880\",\n  \"customer_email\": \"\",\n  \"txn_status\": 3,\n  \"payment_channel\": 1,\n  \"txn_ref_no\": \"\",\n  \"booking_request_id\": \"{{uuid}}\",\n  \"booked_by\": \"{{karimId}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 2,\n    \"total_child_quantity\": 0,\n    \"total_adult_amount\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"1811{{random6}}\",\n    \"customer_dial_code\": \"+880\",\n    \"customer_email\": \"\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\"\n  },\n  \"coupon_info\": {},\n  \"txn_amount\": 1,\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Karim opens the receipt (cash)",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { booking_master_id: v('cashBooking') };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1635,37 +1313,12 @@
                 "value": "Token {{karimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-master/{{cashBooking}}?{{_query}}"
+            "url": "{{adminUrl}}/booking-master/{{cashBooking}}?booking_master_id={{cashBooking}}"
           }
         },
         {
           "name": "Karim loads the receipt barcode (cash)",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { booking_master_id: v('cashBooking') };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1707,47 +1360,12 @@
                 "value": "Token {{karimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-barcode-details?{{_query}}"
+            "url": "{{adminUrl}}/booking-barcode-details?booking_master_id={{cashBooking}}"
           }
         },
         {
           "name": "Karim sells 1 adult and 1 child paid online",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = (() => {",
-                  "  const phone = '1811' + digits(6);",
-                  "  const c = { customer_phone_number: phone, customer_dial_code: '+880', customer_email: '' };",
-                  "  return {",
-                  "    platform: 3, ...c, txn_status: 3, payment_channel: 2, txn_ref_no: 'BKS12345', booking_request_id: uuid(), booked_by: v('karimId'),",
-                  "    trade_fair_ticket_booking_info: { total_adult_quantity: 1, total_child_quantity: 1, total_adult_amount: 0, total_child_amount: 0, total_trade_fair_booking_amount: 0, ...c },",
-                  "    bus_ticket_booking_info: { total_seat: 0, total_bus_booking_amount: 0, pickup_point: 'DITF', drop_point: 'Gulshan' },",
-                  "    coupon_info: {}, txn_amount: 1, merchant_info: { merchant_id: v('merchantId') }",
-                  "  };",
-                  "})();",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', encrypt(JSON.stringify(b)));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1789,44 +1407,24 @@
               },
               {
                 "key": "Content-Type",
-                "value": "text/plain"
+                "value": "application/json"
               }
             ],
             "url": "{{adminUrl}}/booking-master",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"platform\": 3,\n  \"customer_phone_number\": \"1811{{random6}}\",\n  \"customer_dial_code\": \"+880\",\n  \"customer_email\": \"\",\n  \"txn_status\": 3,\n  \"payment_channel\": 2,\n  \"txn_ref_no\": \"BKS12345\",\n  \"booking_request_id\": \"{{uuid}}\",\n  \"booked_by\": \"{{karimId}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 1,\n    \"total_child_quantity\": 1,\n    \"total_adult_amount\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"1811{{random6}}\",\n    \"customer_dial_code\": \"+880\",\n    \"customer_email\": \"\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\"\n  },\n  \"coupon_info\": {},\n  \"txn_amount\": 1,\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Karim opens the receipt (online)",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { booking_master_id: v('onlineBooking') };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1867,37 +1465,12 @@
                 "value": "Token {{karimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-master/{{onlineBooking}}?{{_query}}"
+            "url": "{{adminUrl}}/booking-master/{{onlineBooking}}?booking_master_id={{onlineBooking}}"
           }
         },
         {
           "name": "Karim loads the receipt barcode (online)",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { booking_master_id: v('onlineBooking') };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1939,38 +1512,12 @@
                 "value": "Token {{karimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-barcode-details?{{_query}}"
+            "url": "{{adminUrl}}/booking-barcode-details?booking_master_id={{onlineBooking}}"
           }
         },
         {
           "name": "Karim opens booking history",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { booking_number: '', booked_by: v('karimId'), skip: 0, limit: 10 };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2010,38 +1557,12 @@
                 "value": "Token {{karimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-master?requested_data={{_query}}"
+            "url": "{{adminUrl}}/booking-master?requested_data={\"booking_number\":\"\",\"booked_by\":\"{{karimId}}\",\"skip\":0,\"limit\":10}"
           }
         },
         {
           "name": "Karim searches history by booking number",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { booking_number: v('cashNumber'), booked_by: v('karimId'), skip: 0, limit: 10 };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2081,37 +1602,12 @@
                 "value": "Token {{karimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-master?requested_data={{_query}}"
+            "url": "{{adminUrl}}/booking-master?requested_data={\"booking_number\":\"{{cashNumber}}\",\"booked_by\":\"{{karimId}}\",\"skip\":0,\"limit\":10}"
           }
         },
         {
           "name": "Karim opens transaction history",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { user_id: v('karimId') };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2151,38 +1647,12 @@
                 "value": "Token {{karimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/user-transaction-ledger?{{_query}}"
+            "url": "{{adminUrl}}/user-transaction-ledger?user_id={{karimId}}"
           }
         },
         {
           "name": "Karim cannot admit visitors",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { barcode_string: ean13(v('cashBarcode')) };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2222,7 +1692,7 @@
                 "value": "Token {{karimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/scan-barcode?requested_data={{_query}}"
+            "url": "{{adminUrl}}/scan-barcode?requested_data={\"barcode_string\":\"{{ean13:cashBarcode}}\"}"
           }
         }
       ]
@@ -2233,32 +1703,6 @@
         {
           "name": "Rubel signs in",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { phone_number: v('brokePhone'), login_pin: v('pin') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2303,48 +1747,18 @@
             "url": "{{adminUrl}}/verify-login-pin",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"phone_number\": \"{{brokePhone}}\",\n  \"login_pin\": \"{{pin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Rubel cannot sell without balance",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = (() => {",
-                  "  const phone = '1811' + digits(6);",
-                  "  const c = { customer_phone_number: phone, customer_dial_code: '+880', customer_email: '' };",
-                  "  return {",
-                  "    platform: 3, ...c, txn_status: 3, payment_channel: 1, txn_ref_no: '', booking_request_id: uuid(), booked_by: v('brokeId'),",
-                  "    trade_fair_ticket_booking_info: { total_adult_quantity: 1, total_child_quantity: 0, total_adult_amount: 0, total_child_amount: 0, total_trade_fair_booking_amount: 0, ...c },",
-                  "    bus_ticket_booking_info: { total_seat: 0, total_bus_booking_amount: 0, pickup_point: 'DITF', drop_point: 'Gulshan' },",
-                  "    coupon_info: {}, txn_amount: 1, merchant_info: { merchant_id: v('merchantId') }",
-                  "  };",
-                  "})();",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', encrypt(JSON.stringify(b)));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2385,13 +1799,18 @@
               },
               {
                 "key": "Content-Type",
-                "value": "text/plain"
+                "value": "application/json"
               }
             ],
             "url": "{{adminUrl}}/booking-master",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"platform\": 3,\n  \"customer_phone_number\": \"1811{{random6}}\",\n  \"customer_dial_code\": \"+880\",\n  \"customer_email\": \"\",\n  \"txn_status\": 3,\n  \"payment_channel\": 1,\n  \"txn_ref_no\": \"\",\n  \"booking_request_id\": \"{{uuid}}\",\n  \"booked_by\": \"{{brokeId}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 1,\n    \"total_child_quantity\": 0,\n    \"total_adult_amount\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"1811{{random6}}\",\n    \"customer_dial_code\": \"+880\",\n    \"customer_email\": \"\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\"\n  },\n  \"coupon_info\": {},\n  \"txn_amount\": 1,\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         }
@@ -2403,32 +1822,6 @@
         {
           "name": "Rahim signs in",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { phone_number: v('rahimPhone'), login_pin: v('pin') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2473,7 +1866,12 @@
             "url": "{{adminUrl}}/verify-login-pin",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"phone_number\": \"{{rahimPhone}}\",\n  \"login_pin\": \"{{pin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
@@ -2481,31 +1879,6 @@
           "name": "Rahim loads profile",
           "event": [
             {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { user_id: v('rahimId') };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
-            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -2544,38 +1917,13 @@
                 "value": "Token {{rahimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-user-master/{{rahimId}}?{{_query}}"
+            "url": "{{adminUrl}}/booking-user-master/{{rahimId}}?user_id={{rahimId}}"
           }
         },
         {
           "name": "Rahim checks the barcode before scanning",
           "event": [
             {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { trade_fair_ticket_barcode: ean13(v('cashBarcode')).slice(0, -1) };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
-            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -2614,38 +1962,12 @@
                 "value": "Token {{rahimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-barcode-details?{{_query}}"
+            "url": "{{adminUrl}}/booking-barcode-details?trade_fair_ticket_barcode={{cashBarcode}}"
           }
         },
         {
           "name": "Rahim scans the ticket",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { barcode_string: ean13(v('cashBarcode')), scanned_by: v('rahimId') };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2685,38 +2007,12 @@
                 "value": "Token {{rahimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/scan-barcode?requested_data={{_query}}"
+            "url": "{{adminUrl}}/scan-barcode?requested_data={\"barcode_string\":\"{{ean13:cashBarcode}}\",\"scanned_by\":\"{{rahimId}}\"}"
           }
         },
         {
           "name": "Rahim scans the same ticket again",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { barcode_string: ean13(v('cashBarcode')) };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2756,37 +2052,12 @@
                 "value": "Token {{rahimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/scan-barcode?requested_data={{_query}}"
+            "url": "{{adminUrl}}/scan-barcode?requested_data={\"barcode_string\":\"{{ean13:cashBarcode}}\"}"
           }
         },
         {
           "name": "Rahim looks up when it was used",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { trade_fair_ticket_barcode: ean13(v('cashBarcode')).slice(0, -1) };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2826,37 +2097,12 @@
                 "value": "Token {{rahimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-barcode-details?{{_query}}"
+            "url": "{{adminUrl}}/booking-barcode-details?trade_fair_ticket_barcode={{cashBarcode}}"
           }
         },
         {
           "name": "Rahim opens the admitted booking",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { booking_master_id: v('cashBooking') };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2896,38 +2142,12 @@
                 "value": "Token {{rahimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-master/{{cashBooking}}?{{_query}}"
+            "url": "{{adminUrl}}/booking-master/{{cashBooking}}?booking_master_id={{cashBooking}}"
           }
         },
         {
           "name": "Rahim scans an invalid barcode",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { barcode_string: '2999999999999' };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2967,38 +2187,12 @@
                 "value": "Token {{rahimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/scan-barcode?requested_data={{_query}}"
+            "url": "{{adminUrl}}/scan-barcode?requested_data={\"barcode_string\":\"2999999999999\"}"
           }
         },
         {
           "name": "Rahim scans a staff card",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { staff_qrcode_string: v('cardString'), scanned_by: v('rahimId') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3045,36 +2239,18 @@
             "url": "{{adminUrl}}/scan-staff-qrcode",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"staff_qrcode_string\": \"{{cardString}}\",\n  \"scanned_by\": \"{{rahimId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Rahim sees whose card it is",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3121,31 +2297,6 @@
           "name": "Rahim opens scan history",
           "event": [
             {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { scanned_by: v('rahimId'), skip: 0, limit: 10 };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
-            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -3184,38 +2335,12 @@
                 "value": "Token {{rahimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-barcode-details?{{_query}}"
+            "url": "{{adminUrl}}/booking-barcode-details?scanned_by={{rahimId}}&skip=0&limit=10"
           }
         },
         {
           "name": "Rahim loads the history bookings",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { id_filter: [v('cashBooking')] };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3255,38 +2380,12 @@
                 "value": "Token {{rahimToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-master?requested_data={{_query}}"
+            "url": "{{adminUrl}}/booking-master?requested_data={\"id_filter\":[\"{{cashBooking}}\"]}"
           }
         },
         {
           "name": "Rahim checks today's scanned count",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { collection_name: 'booking_barcode_details', dropdown_filter: { trade_fair_ticket_barcode_valid: true, scanned_by: v('rahimId') }, search_filter: {}, date_filter: { date_field_name: 'created_date', start_date: now() - 86400, end_date: now() + 86400 } };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3333,39 +2432,18 @@
             "url": "{{adminUrl}}/total-records",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"collection_name\": \"booking_barcode_details\",\n  \"dropdown_filter\": {\n    \"trade_fair_ticket_barcode_valid\": true,\n    \"scanned_by\": \"{{rahimId}}\"\n  },\n  \"search_filter\": {},\n  \"date_filter\": {\n    \"date_field_name\": \"created_date\",\n    \"start_date\": {{now-86400}},\n    \"end_date\": {{now+86400}}\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Rahim checks today's adults and children",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { start_date: now() - 86400, end_date: now() + 86400, scanned_by: v('rahimId') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3412,48 +2490,18 @@
             "url": "{{adminUrl}}/total-adults-children",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"start_date\": {{now-86400}},\n  \"end_date\": {{now+86400}},\n  \"scanned_by\": \"{{rahimId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Rahim cannot sell tickets",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = (() => {",
-                  "  const phone = '1811' + digits(6);",
-                  "  const c = { customer_phone_number: phone, customer_dial_code: '+880', customer_email: '' };",
-                  "  return {",
-                  "    platform: 3, ...c, txn_status: 3, payment_channel: 1, txn_ref_no: '', booking_request_id: uuid(), booked_by: v('karimId'),",
-                  "    trade_fair_ticket_booking_info: { total_adult_quantity: 1, total_child_quantity: 0, total_adult_amount: 0, total_child_amount: 0, total_trade_fair_booking_amount: 0, ...c },",
-                  "    bus_ticket_booking_info: { total_seat: 0, total_bus_booking_amount: 0, pickup_point: 'DITF', drop_point: 'Gulshan' },",
-                  "    coupon_info: {}, txn_amount: 1, merchant_info: { merchant_id: v('merchantId') }",
-                  "  };",
-                  "})();",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', encrypt(JSON.stringify(b)));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3494,13 +2542,18 @@
               },
               {
                 "key": "Content-Type",
-                "value": "text/plain"
+                "value": "application/json"
               }
             ],
             "url": "{{adminUrl}}/booking-master",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"platform\": 3,\n  \"customer_phone_number\": \"1811{{random6}}\",\n  \"customer_dial_code\": \"+880\",\n  \"customer_email\": \"\",\n  \"txn_status\": 3,\n  \"payment_channel\": 1,\n  \"txn_ref_no\": \"\",\n  \"booking_request_id\": \"{{uuid}}\",\n  \"booked_by\": \"{{karimId}}\",\n  \"trade_fair_ticket_booking_info\": {\n    \"total_adult_quantity\": 1,\n    \"total_child_quantity\": 0,\n    \"total_adult_amount\": 0,\n    \"total_child_amount\": 0,\n    \"total_trade_fair_booking_amount\": 0,\n    \"customer_phone_number\": \"1811{{random6}}\",\n    \"customer_dial_code\": \"+880\",\n    \"customer_email\": \"\"\n  },\n  \"bus_ticket_booking_info\": {\n    \"total_seat\": 0,\n    \"total_bus_booking_amount\": 0,\n    \"pickup_point\": \"DITF\",\n    \"drop_point\": \"Gulshan\"\n  },\n  \"coupon_info\": {},\n  \"txn_amount\": 1,\n  \"merchant_info\": {\n    \"merchant_id\": \"{{merchantId}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         }
@@ -3512,32 +2565,6 @@
         {
           "name": "Nusrat signs in",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { phone_number: v('qrsPhone'), login_pin: v('pin') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3582,39 +2609,18 @@
             "url": "{{adminUrl}}/verify-login-pin",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"phone_number\": \"{{qrsPhone}}\",\n  \"login_pin\": \"{{pin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Nusrat scans the receipt QR",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { qrcode_string: v('onlineQr') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3661,39 +2667,18 @@
             "url": "{{adminUrl}}/scan-qr",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"qrcode_string\": \"{{onlineQr}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Nusrat scans an unknown QR",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { qrcode_string: 'not-a-ticket' };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3740,39 +2725,18 @@
             "url": "{{adminUrl}}/scan-qr",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"qrcode_string\": \"not-a-ticket\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Nusrat scans the ticket",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { barcode_string: ean13(v('onlineBarcode')), scanned_by: v('qrsId') };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3812,38 +2776,12 @@
                 "value": "Token {{qrsToken}}"
               }
             ],
-            "url": "{{adminUrl}}/scan-barcode?requested_data={{_query}}"
+            "url": "{{adminUrl}}/scan-barcode?requested_data={\"barcode_string\":\"{{ean13:onlineBarcode}}\",\"scanned_by\":\"{{qrsId}}\"}"
           }
         },
         {
           "name": "Nusrat scans the same ticket again",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { barcode_string: ean13(v('onlineBarcode')) };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3883,37 +2821,12 @@
                 "value": "Token {{qrsToken}}"
               }
             ],
-            "url": "{{adminUrl}}/scan-barcode?requested_data={{_query}}"
+            "url": "{{adminUrl}}/scan-barcode?requested_data={\"barcode_string\":\"{{ean13:onlineBarcode}}\"}"
           }
         },
         {
           "name": "Nusrat looks up when it was used",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { trade_fair_ticket_barcode: ean13(v('onlineBarcode')).slice(0, -1) };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -3953,37 +2866,12 @@
                 "value": "Token {{qrsToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-barcode-details?{{_query}}"
+            "url": "{{adminUrl}}/booking-barcode-details?trade_fair_ticket_barcode={{onlineBarcode}}"
           }
         },
         {
           "name": "Nusrat opens the admitted booking",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { booking_master_id: v('onlineBooking') };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -4023,38 +2911,12 @@
                 "value": "Token {{qrsToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-master/{{onlineBooking}}?{{_query}}"
+            "url": "{{adminUrl}}/booking-master/{{onlineBooking}}?booking_master_id={{onlineBooking}}"
           }
         },
         {
           "name": "Nusrat scans an invalid barcode",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { barcode_string: '2999999999999' };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -4094,38 +2956,12 @@
                 "value": "Token {{qrsToken}}"
               }
             ],
-            "url": "{{adminUrl}}/scan-barcode?requested_data={{_query}}"
+            "url": "{{adminUrl}}/scan-barcode?requested_data={\"barcode_string\":\"2999999999999\"}"
           }
         },
         {
           "name": "Nusrat scans a staff card",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { staff_qrcode_string: v('cardString'), scanned_by: v('qrsId') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -4172,36 +3008,18 @@
             "url": "{{adminUrl}}/scan-staff-qrcode",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"staff_qrcode_string\": \"{{cardString}}\",\n  \"scanned_by\": \"{{qrsId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Nusrat sees whose card it is",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -4248,31 +3066,6 @@
           "name": "Nusrat opens scan history",
           "event": [
             {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { scanned_by: v('qrsId'), skip: 0, limit: 10 };",
-                  "pm.variables.set('_query', Object.entries(q).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&'));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
-            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -4311,38 +3104,12 @@
                 "value": "Token {{qrsToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-barcode-details?{{_query}}"
+            "url": "{{adminUrl}}/booking-barcode-details?scanned_by={{qrsId}}&skip=0&limit=10"
           }
         },
         {
           "name": "Nusrat loads the history bookings",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const q = { id_filter: [v('onlineBooking')] };",
-                  "console.log('request', JSON.stringify(q));",
-                  "pm.variables.set('_query', encodeURIComponent(encrypt(JSON.stringify(q))));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -4382,38 +3149,12 @@
                 "value": "Token {{qrsToken}}"
               }
             ],
-            "url": "{{adminUrl}}/booking-master?requested_data={{_query}}"
+            "url": "{{adminUrl}}/booking-master?requested_data={\"id_filter\":[\"{{onlineBooking}}\"]}"
           }
         },
         {
           "name": "Nusrat checks today's scanned count",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { collection_name: 'booking_barcode_details', dropdown_filter: { trade_fair_ticket_barcode_valid: true, scanned_by: v('qrsId') }, search_filter: {}, date_filter: { date_field_name: 'created_date', start_date: now() - 86400, end_date: now() + 86400 } };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -4460,39 +3201,18 @@
             "url": "{{adminUrl}}/total-records",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"collection_name\": \"booking_barcode_details\",\n  \"dropdown_filter\": {\n    \"trade_fair_ticket_barcode_valid\": true,\n    \"scanned_by\": \"{{qrsId}}\"\n  },\n  \"search_filter\": {},\n  \"date_filter\": {\n    \"date_field_name\": \"created_date\",\n    \"start_date\": {{now-86400}},\n    \"end_date\": {{now+86400}}\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
           "name": "Nusrat checks today's adults and children",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "(() => {",
-                  "const CJS = require('crypto-js');",
-                  "const v = k => pm.variables.get(k);",
-                  "const save = (k, val) => pm.collectionVariables.set(k, val);",
-                  "const KEY = CJS.enc.Utf8.parse(v('aesKey'));",
-                  "const ECB = { mode: CJS.mode.ECB, padding: CJS.pad.Pkcs7 };",
-                  "const encrypt = s => CJS.AES.encrypt(s, KEY, ECB).toString();",
-                  "const decrypt = s => CJS.AES.decrypt(s, KEY, ECB).toString(CJS.enc.Utf8);",
-                  "const uuid = () => pm.variables.replaceIn('{{$guid}}').replace(/-/g, '');",
-                  "const digits = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');",
-                  "const now = () => Math.floor(Date.now() / 1000);",
-                  "const ean13 = d => d + ((10 - [...d].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0) % 10) % 10);",
-                  "const list = d => Array.isArray(d) ? d : (Object.values(d || {}).find(Array.isArray) || []);",
-                  "const b = { start_date: now() - 86400, end_date: now() + 86400, scanned_by: v('qrsId') };",
-                  "console.log('request', JSON.stringify(b));",
-                  "pm.variables.set('_body', JSON.stringify(b));",
-                  "",
-                  "})();"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -4539,7 +3259,12 @@
             "url": "{{adminUrl}}/total-adults-children",
             "body": {
               "mode": "raw",
-              "raw": "{{_body}}"
+              "raw": "{\n  \"start_date\": {{now-86400}},\n  \"end_date\": {{now+86400}},\n  \"scanned_by\": \"{{qrsId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         }
