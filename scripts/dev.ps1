@@ -4,7 +4,7 @@
 #   .\scripts\dev.ps1 up -NoApi   same, but without the two APIs (run them from IntelliJ)
 #   .\scripts\dev.ps1 up -MockPayments   also start the fake DGePay + S3 (:18080/:18090) and fake media (:18091) and point the
 #                               public API at them, so a full booking -> pay -> ticket PDF works offline (then: scripts\mock-pay.ps1)
-#   .\scripts\dev.ps1 infra   only the shared pieces: database + seed + mock DGePay/S3 + mock media (no APIs, no web apps)
+#   .\scripts\dev.ps1 infra   only the shared pieces: database + seed + all mocks, logging in this terminal (no APIs, no web apps)
 #   .\scripts\dev.ps1 down      stop the apps (the database container is left running; add -Db to stop it too)
 # Local overrides (never committed): scripts/dev.local.env, one KEY=VALUE per line, e.g. SCANNER_KEYS=gate-1:<key>
 param(
@@ -63,10 +63,8 @@ $cfg = [ordered]@{
     APP_PAYMENT_RESULT_REDIRECT_URL      = 'http://localhost:4200/txn-status'
     STORAGE_ENDPOINT                     = 'http://127.0.0.1:9'
 }
-$uploads = Join-Path $env:TEMP 'ditf-mock-uploads'
 if ($MockPayments) {
     # The e2e suite's mock gateway (same protocol as DGePay). Its credentials are fixed test values, not secrets.
-    $mockDir = Join-Path $root 'dg-tms-api\src\test\e2e'
     python -c "import cryptography" 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'MockPayments needs Python 3 with: pip install cryptography' }
     $cfg['DGEPAY_BASE_URL']      = 'http://127.0.0.1:18081/payment_gateway'  # via mock_checkout.py, which adds the checkout page
@@ -105,19 +103,19 @@ if ($Action -eq 'up') { foreach ($d in 'dg-tms-web-portal', 'dg-tms-client-porta
     if (-not (Test-Path (Join-Path $root "$d\node_modules"))) { Push-Location (Join-Path $root $d); npm install; Pop-Location }
 } }
 
-if ($MockPayments) {
-    Start-App 'ditf mock DGePay :18080' 'dg-tms-api\src\test\e2e' 'python -I mock_dgepay.py' @{ UPLOAD_DIR = $uploads }
-    Start-App 'ditf mock checkout :18081' 'scripts' 'python -I mock_checkout.py' @{}
-    Start-App 'ditf mock media :18091' 'scripts' "python -I mock_media.py '$uploads'" @{}
-}
+# One process serves every mock (scripts/mocks.py), so there is one log to watch.
+$mocksUp = Test-Port 18080
+$mocks = Join-Path $PSScriptRoot 'mocks.py'
 if ($Action -eq 'infra') {
-    Open-Tabs
-    Write-Host 'Infra ready: DB :5432 (ditf/ditf, seeded), mock DGePay+S3 :18080/:18090, mock checkout page :18081, mock media :18091.'
+    Write-Host 'Infra: DB :5432 (ditf/ditf, seeded), mock DGePay+S3 :18080/:18090, mock checkout page :18081, mock media :18091.'
     Write-Host 'Env for the public API (IntelliJ run config / shell):'
     $cfg.GetEnumerator() | ForEach-Object { Write-Host "  $($_.Key)=$($_.Value)" }
-    Write-Host 'Admin API additionally: QUARKUS_HTTP_PORT=9097, VM option -Dapp.module=admin. Stop with: .\scripts\dev.ps1 down'
+    Write-Host 'Admin API additionally: QUARKUS_HTTP_PORT=9097, VM option -Dapp.module=admin.'
+    if ($mocksUp) { Write-Host 'The mocks are already running. To restart them: .\scripts\dev.ps1 down'; return }
+    python -I -u $mocks  # stays in this terminal and logs every request
     return
 }
+if ($MockPayments -and -not $mocksUp) { Start-App 'ditf mocks' 'scripts' 'python -I -u mocks.py' @{} }
 if (-not $NoApi) {
     # Both APIs run in dg-tms-api, so the admin one gets its own port, debug port and log file.
     Start-App 'ditf public API :9096' 'dg-tms-api' '.\mvnw.cmd quarkus:dev' $cfg

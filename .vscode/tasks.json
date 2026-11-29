@@ -1,0 +1,118 @@
+{
+  "version": "2.0.0",
+  // Local dev values only (same as scripts/dev.ps1). options.env beats dg-tms-api/.env.
+  "options": {
+    "shell": { "executable": "pwsh", "args": ["-NoProfile", "-Command"] }
+  },
+  "tasks": [
+    {
+      "label": "database",
+      "type": "shell",
+      // dev.ps1 may have created ditf-pg already, so start it first and only compose it when missing.
+      "command": "docker start ditf-pg; if ($LASTEXITCODE -ne 0) { docker compose -f docker-compose.dev.yml up -d }; ./scripts/seed/seed.ps1",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "public API :9096",
+      "type": "shell",
+      "command": "./mvnw.cmd quarkus:dev",
+      "options": {
+        "cwd": "${workspaceFolder}/dg-tms-api",
+        "env": {
+          "QUARKUS_DATASOURCE_JDBC_URL": "jdbc:postgresql://127.0.0.1:5432/ditf",
+          "QUARKUS_DATASOURCE_USERNAME": "ditf",
+          "QUARKUS_DATASOURCE_PASSWORD": "ditf",
+          "ADMIN_TOKEN_SECRET": "dev-only-secret-at-least-32-characters-long",
+          "APP_PUBLIC_BASE_URL": "http://localhost:9096",
+          "APP_PAYMENT_RESULT_REDIRECT_URL": "http://localhost:4200/txn-status",
+          // Local mocks (scripts/dev.ps1 infra), fixed test values. Never remove STORAGE_*: application.properties ships real S3 credentials.
+          "DGEPAY_BASE_URL": "http://127.0.0.1:18081/payment_gateway",
+          "DGEPAY_CLIENT_ID": "test-client",
+          "DGEPAY_CLIENT_SECRET": "mocksecret0123456789abcdef",
+          "DGEPAY_API_KEY": "mock-api-key",
+          "STORAGE_ENDPOINT": "http://127.0.0.1:18090",
+          "STORAGE_ACCESS_KEY": "testaccess",
+          "STORAGE_SECRET_KEY": "testsecret123",
+          "STORAGE_PUBLIC_URL": "http://127.0.0.1:18091"
+        }
+      },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated", "group": "apis" },
+      // Reports no problems; it only tells VS Code when the API is ready so the debugger can attach.
+      "problemMatcher": {
+        "owner": "quarkus-public",
+        "pattern": { "regexp": "^(?!)(.)(.)", "file": 1, "message": 2 },
+        "background": { "activeOnStart": true, "beginsPattern": "Scanning for projects", "endsPattern": "Listening on:" }
+      }
+    },
+    {
+      "label": "admin API :9097",
+      "type": "shell",
+      "command": "./mvnw.cmd quarkus:dev '-Dapp.module=admin' '-Ddebug=5006'",
+      "options": {
+        "cwd": "${workspaceFolder}/dg-tms-api",
+        "env": {
+          "QUARKUS_HTTP_PORT": "9097",
+          "QUARKUS_LOG_FILE_PATH": "logs/admin.log",
+          "QUARKUS_DATASOURCE_JDBC_URL": "jdbc:postgresql://127.0.0.1:5432/ditf",
+          "QUARKUS_DATASOURCE_USERNAME": "ditf",
+          "QUARKUS_DATASOURCE_PASSWORD": "ditf",
+          "ADMIN_TOKEN_SECRET": "dev-only-secret-at-least-32-characters-long",
+          "APP_PUBLIC_BASE_URL": "http://localhost:9096",
+          "APP_PAYMENT_RESULT_REDIRECT_URL": "http://localhost:4200/txn-status",
+          // Local mocks (scripts/dev.ps1 infra), fixed test values. Never remove STORAGE_*: application.properties ships real S3 credentials.
+          "DGEPAY_BASE_URL": "http://127.0.0.1:18081/payment_gateway",
+          "DGEPAY_CLIENT_ID": "test-client",
+          "DGEPAY_CLIENT_SECRET": "mocksecret0123456789abcdef",
+          "DGEPAY_API_KEY": "mock-api-key",
+          "STORAGE_ENDPOINT": "http://127.0.0.1:18090",
+          "STORAGE_ACCESS_KEY": "testaccess",
+          "STORAGE_SECRET_KEY": "testsecret123",
+          "STORAGE_PUBLIC_URL": "http://127.0.0.1:18091"
+        }
+      },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated", "group": "apis" },
+      "problemMatcher": {
+        "owner": "quarkus-admin",
+        "pattern": { "regexp": "^(?!)(.)(.)", "file": 1, "message": 2 },
+        "background": { "activeOnStart": true, "beginsPattern": "Scanning for projects", "endsPattern": "Listening on:" }
+      }
+    },
+    {
+      "label": "web portal :4200",
+      "type": "shell",
+      "command": "npm --prefix dg-tms-web-portal start",
+      "options": { "cwd": "${workspaceFolder}" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated", "group": "portals" },
+      "problemMatcher": []
+    },
+    {
+      "label": "client portal :5000",
+      "type": "shell",
+      "command": "npm --prefix dg-tms-client-portal start",
+      "options": { "cwd": "${workspaceFolder}" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated", "group": "portals" },
+      "problemMatcher": []
+    },
+    {
+      "label": "both portals",
+      "dependsOn": ["web portal :4200", "client portal :5000"],
+      "problemMatcher": []
+    },
+    {
+      "label": "both APIs",
+      "dependsOn": ["public API :9096", "admin API :9097"],
+      "problemMatcher": []
+    },
+    {
+      "label": "database + both APIs",
+      "dependsOrder": "sequence",
+      "dependsOn": ["database", "both APIs"],
+      "problemMatcher": []
+    }
+  ]
+}

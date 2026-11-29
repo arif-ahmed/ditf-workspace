@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Attach public API",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5005
+    },
+    {
+      "type": "java",
+      "name": "Attach admin API",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5006
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Run + debug both APIs",
+      "configurations": ["Attach public API", "Attach admin API"],
+      "preLaunchTask": "database + both APIs"
+    },
+    {
+      "name": "Attach both (already running)",
+      "configurations": ["Attach public API", "Attach admin API"]
+    }
+  ]
+}
