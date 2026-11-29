@@ -49,7 +49,7 @@
     {
       "label": "admin API :9097",
       "type": "shell",
-      "command": "./mvnw.cmd quarkus:dev '-Dapp.module=admin' '-Ddebug=5006'",
+      "command": "./mvnw.cmd quarkus:dev '-Dapp.module=admin' '-Dbuild.dir=target/admin-dev' '-Ddebug=5006'",
       "options": {
         "cwd": "${workspaceFolder}/dg-tms-api",
         "env": {

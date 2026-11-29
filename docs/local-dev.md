@@ -127,7 +127,7 @@ not read `scripts\dev.local.env`.
    | Name | Type | Settings |
    |---|---|---|
    | `Quarkus Dev` | Maven | command `quarkus:dev` |
-   | `Quarkus Dev (admin)` | Maven | command `quarkus:dev -Dapp.module=admin -Ddebug=5006`; env `QUARKUS_HTTP_PORT=9097`, `QUARKUS_LOG_FILE_PATH=logs/admin.log`, `ADMIN_TOKEN_SECRET` (32+ characters) |
+   | `Quarkus Dev (admin)` | Maven | command `quarkus:dev -Dapp.module=admin -Dbuild.dir=target/admin-dev -Ddebug=5006`; env `QUARKUS_HTTP_PORT=9097`, `QUARKUS_LOG_FILE_PATH=logs/admin.log`, `ADMIN_TOKEN_SECRET` (32+ characters) |
    | `Attach Quarkus (Public)` | Remote JVM Debug | `localhost:5005` |
    | `Attach Quarkus (Admin)` | Remote JVM Debug | `localhost:5006` |
 
@@ -253,6 +253,7 @@ the cause. A database look: `docker exec ditf-pg psql -U ditf -d ditf -c "select
 | `Connection refused` on 5432 | Container stopped (`docker start ditf-pg`), or another PostgreSQL owns the port. |
 | `password authentication failed` | The app reached a different PostgreSQL. Use `127.0.0.1` in `.env`. |
 | Admin API exits at startup | `ADMIN_TOKEN_SECRET` missing or shorter than 32 characters. |
+| Admin login answers 404 on 9097, or `Invalid or corrupt jarfile` at startup | Both APIs ran from the same build folder. Start the admin one with `-Dbuild.dir=target/admin-dev` and restart both. The flag works only if `dg-tms-api/pom.xml` defines `build.dir` (as of 2026-11-29 a local, uncommitted edit). |
 | Admin API: "port 9096 already in use" | `QUARKUS_HTTP_PORT=9097` not set for that run. |
 | Client portal login or network errors | The admin API (9097) is not running; the portal does not use 9096. |
 | Web portal error on pay without mocks | The call goes to the DGePay UAT gateway. Switch to the mocks and restart the public API. |

@@ -110,7 +110,7 @@ if ($Action -eq 'infra') {
     Write-Host 'Infra: DB :5432 (ditf/ditf, seeded), mock DGePay+S3 :18080/:18090, mock checkout page :18081, mock media :18091.'
     Write-Host 'Env for the public API (IntelliJ run config / shell):'
     $cfg.GetEnumerator() | ForEach-Object { Write-Host "  $($_.Key)=$($_.Value)" }
-    Write-Host 'Admin API additionally: QUARKUS_HTTP_PORT=9097, VM option -Dapp.module=admin.'
+    Write-Host 'Admin API additionally: QUARKUS_HTTP_PORT=9097, Maven options -Dapp.module=admin -Dbuild.dir=target/admin-dev.'
     if ($mocksUp) { Write-Host 'The mocks are already running. To restart them: .\scripts\dev.ps1 down'; return }
     python -I -u $mocks  # stays in this terminal and logs every request
     return
@@ -122,7 +122,7 @@ if (-not $NoApi) {
     $admin = [ordered]@{}; foreach ($e in $cfg.GetEnumerator()) { $admin[$e.Key] = $e.Value }  # OrderedDictionary has no .Clone() on newer .NET
     $admin['QUARKUS_HTTP_PORT'] = '9097'
     $admin['QUARKUS_LOG_FILE_PATH'] = 'logs/admin.log'
-    Start-App 'ditf admin API :9097' 'dg-tms-api' '.\mvnw.cmd quarkus:dev "-Dapp.module=admin" "-Ddebug=5006"' $admin
+    Start-App 'ditf admin API :9097' 'dg-tms-api' '.\mvnw.cmd quarkus:dev "-Dapp.module=admin" "-Dbuild.dir=target/admin-dev" "-Ddebug=5006"' $admin
 }
 Start-App 'ditf web portal :4200' 'dg-tms-web-portal' 'npm start' @{}
 Start-App 'ditf client portal :5000' 'dg-tms-client-portal' 'npm start' @{}
